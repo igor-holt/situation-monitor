@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Wrangler / Cloudflare local state
+.wrangler/
+.dev.vars
+.dev.vars.*
+
+# Secrets — never commit. Keys live only as Worker secrets
+# (e.g. `wrangler secret put CMC_MCP_TOKEN`).
+.env
+.env.*
+*.pem
+*.key
+
+# Build output
+dist/
+build/
+out/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
