@@ -58,13 +58,17 @@ captured payload: `situation-sample-2026-12-22.json`.
 
 ## The reference consumer agent
 
-The autonomous half of the entry (`agent/`): polls `/situation`, holds
-or pauses when the headwind score crosses its threshold, routes a
-capability call toward the floor-priced end of the board instead of
-paying spot, and re-prices when a `spread_compressed` alert fires. Null
-legs are treated as unknown, never zero. Every decision is logged with
-the numbers behind it. The agent reads and decides; it does not spend
-money.
+The Python reference consumer evaluates macro eligibility, reports observed
+capability spreads, and counts compression alerts. It does not independently
+validate or select providers. Under SM-POLICY-001, its default headwind
+threshold is 70 (inclusive hold boundary); a missing, malformed, or unsupported
+zero score holds. PROCEED_CAUTION denotes macro eligibility only.
+
+The [standalone JavaScript monitor](https://github.com/igor-holt/zyrelyx-situation-monitor)
+implements read-only provider recommendation, catalog validation, and
+compression-trigger attribution. Neither implementation executes provider
+requests or spends funds. The feed does not timestamp its macro score, so its
+age is unknown. Directory liveness is not proof of provider execution.
 
 ## Setup
 
@@ -108,11 +112,12 @@ curl -s https://crosswalk-bridge.invariantx.workers.dev/situation | python3 -c "
 Reference agent (built Dec 23, 2026 in-window, stdlib-only):
 
 ```bash
-python3 agent/consumer_agent.py --threshold 66 --capability web-scrape
-python3 agent/test_consumer_agent.py
+python3 agent/consumer_agent.py --threshold 70 --capability web-scrape
+python3 -m unittest discover -s agent -p test_policy_offline.py
 ```
 
-Test: `python3 agent/test_consumer_agent.py` (live-endpoint smoke test,
+Offline regression: the unittest command above uses synthetic feeds and mocked transport.
+Historical test: `python3 agent/test_consumer_agent.py` (live-endpoint smoke test,
 run Dec 23, 2026 — see filing packet). Worker source in `src/index.js`
 is the deployed bundle recovered read-only from Cloudflare Dec 23, 2026
 (original TypeScript modules named in its section comments); the Mac
@@ -145,8 +150,18 @@ credited and disclosed. This entry discloses:
 - the unified `/situation` document fusing the macro legs with the
   spread and settlement data into one agent-consumable endpoint;
 - the `spread_compressed` alerting;
-- the reference consumer agent;
+- the reference Python observer;
 - the architecture write-up and demo video.
+
+**Reconciliation disclosure (December 26, 2026):** The standalone JavaScript
+implementation was publicly committed on December 12 (monitor blob
+`9f4a82c454a435acdce54304ec23ecf0198db6f7` at commit
+`9cf0b18cee65940da2b71fa45087a0f3956b5464`). This is a separately published repository; its relationship to the
+previously excluded private Mac staging revision is not established here. The original Python
+entry commit `c249aa92458753d0d613534f3b762f9d236537bd` was published December 24.
+The corrective branch aligns the observer with SM-POLICY-001 without claiming
+that the original Python consumer independently routed providers. The original
+build-date claims for the underlying feed remain project-record claims.
 
 **Third-party services credited:** Cloudflare Workers/D1 (runtime/state),
 CoinMarketCap hosted MCP server (global metrics, ETF flows),
