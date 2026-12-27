@@ -15,19 +15,21 @@ Two cooperating pieces:
 1. **The oracle** — a Cloudflare Worker (`crosswalk-bridge`) that fuses
    macro-regime data and live x402 capability pricing on Base Mainnet into
    one machine-readable JSON document, refreshed every 30 minutes by cron.
-2. **The reference consumer agent** — an autonomous agent that polls the
-   oracle, reads the regime and the price board, and makes routing
-   decisions: hold when the macro headwind is high, route a capability
-   call toward the floor-priced provider, and re-price when a
-   `spread_compressed` alert fires. The agent reads and decides; it does
-   not spend money.
+2. **The Python reference observer** — reads the oracle, evaluates macro
+   eligibility, reports a capability spread and counts compression alerts.
+   It cannot independently select a provider.
+3. **The [standalone JavaScript monitor](https://github.com/igor-holt/zyrelyx-situation-monitor)** —
+   the SM-POLICY-001 recommendation engine, with default threshold 70 and
+   explicit catalog liveness, price, freshness and completeness checks.
+   It labels eligible compression alerts and recommends a listed provider.
+   Neither consumer executes requests or spends funds.
 
 An agent using this system checks the weather and the price list before it
 acts, instead of re-deriving both itself or acting blind.
 
 ## Diagram
 
-Rendered version: `architecture.svg` (same folder). Mermaid source:
+The original `architecture.svg` is retained as historical evidence; the corrected Mermaid source below supersedes its consumer behavior labels:
 
 ```mermaid
 flowchart LR
@@ -64,12 +66,12 @@ flowchart LR
     D1 --> SIT
     Worker --> HEALTH
 
-    subgraph Agent["Reference consumer agent (autonomous)"]
+    subgraph Agent["Python observer / standalone JS monitor"]
         POLL["Poll /situation"]
-        DECIDE{"Headwind above<br/>threshold?"}
+        DECIDE{"Invalid score or<br/>score ≥ 70?"}
         HOLD["Hold / pause activity"]
-        ROUTE["Route capability call<br/>toward floor provider"]
-        REPRICE["Re-price on<br/>spread_compressed alert"]
+        ROUTE["Macro eligible; JS only:<br/>validate catalog and recommend"]
+        REPRICE["JS marks qualifying alert;<br/>Python counts alerts"]
         POLL --> DECIDE
         DECIDE -->|yes| HOLD
         DECIDE -->|no| ROUTE
@@ -151,26 +153,13 @@ arbitrage; no claim is made that floor prices can be bought at scale.
 
 ### The reference consumer agent
 
-The autonomous half of the entry. Behavior:
-
-1. **Poll** `GET /situation` on its own schedule.
-2. **Regime gate:** if the macro headwind `score` crosses the agent's
-   configured threshold, hold/pause discretionary activity and log the
-   decision with the score and regime that caused it.
-3. **Routing:** for the capability it needs, read that capability's
-   spread and route toward the floor-priced end of the board instead of
-   paying spot; log the spot, floor, and ratio behind the choice.
-4. **Re-pricing:** when a `spread_compressed` alert is present for a
-   capability the agent depends on, re-price the bundle that depends on
-   it (the alert's own `detail` line says exactly this) rather than
-   assuming yesterday's margin.
-5. **Degraded-input handling:** a `null` leg is treated as unknown, never
-   as zero. The agent logs which legs were unavailable (from their
-   `source` strings) and bases its decision only on the legs present —
-   the same rule the scorer uses.
-
-The agent is read-and-decide only: it makes and logs routing decisions; it
-does not purchase capabilities or move funds.
+SM-POLICY-001 defines the inclusive headwind cutoff at 70. Both consumers
+hold on unknown/malformed scores and zero without computed numeric component
+evidence. Python reports observations only and never selects providers.
+The standalone JavaScript engine fetches and validates independent directory
+and ranking data on eligible polls, rejects stale/incomplete catalogs, and
+marks qualifying unsuppressed compression alerts. A recommendation is not a
+provider invocation, payment, or proof of availability.
 
 ## Error and edge-case handling
 
@@ -188,9 +177,9 @@ does not purchase capabilities or move funds.
 - **Alert suppression:** repeat alerts carry `delivered`/`suppressed`
   flags so a persistently compressed spread does not spam downstream
   consumers every 30 minutes; the history remains inspectable.
-- **Staleness is visible:** `settlement.observedAt` and each alert's `ts`
-  timestamp the observation, so a consumer can tell a fresh document from
-  a stale one.
+- **Staleness is partially visible:** `settlement.observedAt` and alert
+  `ts` describe those observations only; the macro score has no timestamp.
+  The standalone monitor rejects catalogs older than 60 minutes.
 - **No secrets on any surface:** keys live only as Worker secrets; the
   public document contains no credentials; the demo never shows a key.
 
@@ -238,8 +227,7 @@ credited and disclosed. This entry discloses:
 - the unified `/situation` document fusing the macro legs with the spread
   and settlement data into one agent-consumable endpoint;
 - the `spread_compressed` alerting that turns the fused data into action;
-- the reference consumer agent that polls `/situation` and makes routing
-  decisions (the autonomous-agents core of this entry);
+- the reference Python observer that polls `/situation`;
 - this architecture write-up and the demo video.
 
 **Third-party services credited:** Cloudflare Workers/D1 (runtime/state),
